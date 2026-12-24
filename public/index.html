@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student register</title>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef1f7;--card:#fff;--ink:#17203a;--muted:#5b6581;--line:#d5dbea;--accent:#2f46c8;--mark:#f2b628;--bad:#b4233c}
+@media(prefers-color-scheme:dark){:root{--bg:#10162a;--card:#19213a;--ink:#e8ecf8;--muted:#a2abc6;--line:#303a5c;--accent:#8fa0ff;--bad:#ff8b9c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Familjen Grotesk',system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:32px 16px}
+header,.tools,menu{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+header{justify-content:space-between;border-bottom:4px solid var(--mark);padding-bottom:12px}
+h1{margin:0;font-size:2.2rem}
+#stats{color:var(--muted)}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+button{cursor:pointer}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+:focus-visible{outline:3px solid var(--mark)}
+.tools{margin:16px 0}
+.tools input{flex:1;min-width:200px}
+table{width:100%;border-collapse:collapse;background:var(--card)}
+th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+td small{display:block;color:var(--muted)}
+td button{margin-right:6px;padding:4px 10px}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:min(420px,92vw);padding:24px}
+dialog::backdrop{background:#0007}
+label{display:block;margin-bottom:10px}
+label input,label select{display:block;width:100%}
+menu{padding:0;justify-content:flex-end}
+.error{color:var(--bad);min-height:1.5em;margin:0}
+@media(max-width:640px){
+  thead{display:none}
+  tr,td{display:block}
+  tr{border-bottom:3px solid var(--line);padding:8px 0}
+  td{border:0;padding:4px 12px}
+  td[data-label]::before{content:attr(data-label) ': ';color:var(--muted)}
+}
+/* Background and modern styling */
+:root{--glass:#ffffffd9}
+@media(prefers-color-scheme:dark){:root{--glass:#19213ad9}}
+body{min-height:100vh;background:
+  radial-gradient(circle at 10% 0%,#7c8cff66,transparent 40%),
+  radial-gradient(circle at 95% 15%,#f2b62855,transparent 35%),
+  radial-gradient(circle at 50% 100%,#2ec4b655,transparent 45%),
+  var(--bg);background-attachment:fixed}
+main{padding-top:40px}
+header,.tools,table{background:var(--glass);backdrop-filter:blur(12px);border-radius:16px;box-shadow:0 12px 32px #17203a1f}
+header{padding:20px 24px;border-bottom:4px solid var(--mark)}
+.tools{padding:12px}
+table{border-collapse:separate;border-spacing:0;overflow:hidden}
+tbody tr:hover{background:#7c8cff1f}
+input,select,button{border-radius:10px}
+.primary{background:linear-gradient(135deg,var(--accent),#7a4fd0);border:0;color:#fff;padding:10px 18px}
+button:hover{filter:brightness(1.08)}
+dialog{border-radius:16px;box-shadow:0 24px 60px #0005}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Student register</h1><button class="primary" id="add">Add student</button></header>
+  <p id="stats"></p>
+  <div class="tools">
+    <input id="search" type="search" placeholder="Search name, roll number or email" aria-label="Search students">
+    <select id="filter" aria-label="Filter by course"></select>
+    <select id="sort" aria-label="Sort by">
+      <option value="roll">Sort by roll number</option>
+      <option value="name">Sort by name</option>
+      <option value="marks">Sort by marks</option>
+    </select>
+  </div>
+  <p class="error" id="pageError" role="alert"></p>
+  <table>
+    <thead><tr><th>Roll no.</th><th>Student</th><th>Course</th><th>Year</th><th>Marks</th><th>Actions</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<dialog id="dialog">
+  <form id="form">
+    <h2 id="formTitle"></h2>
+    <label>Roll number<input name="roll" required></label>
+    <label>Full name<input name="name" required></label>
+    <label>Email<input name="email" type="email" required></label>
+    <label>Course<input name="course" required></label>
+    <label>Year<select name="year"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    <label>Marks (%)<input name="marks" type="number" min="0" max="100" step="0.01" required></label>
+    <p class="error" id="formError" role="alert"></p>
+    <menu><button type="button" id="cancel">Cancel</button><button class="primary">Save student</button></menu>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const form = $('form');
+let students = [], editing = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+async function api(url, method = 'GET', body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function load() {
+  try {
+    students = await api('/api/students');
+    const chosen = $('filter').value;
+    const courses = [...new Set(students.map(s => s.course))].sort();
+    $('filter').innerHTML = '<option value="">All courses</option>' + courses.map(c => `<option>${esc(c)}</option>`).join('');
+    $('filter').value = courses.includes(chosen) ? chosen : '';
+    $('pageError').textContent = '';
+    render();
+  } catch {
+    $('pageError').textContent = 'Could not load students. Check that the server is running, then reload.';
+  }
+}
+
+function render() {
+  const q = $('search').value.toLowerCase(), course = $('filter').value, key = $('sort').value;
+  const list = students
+    .filter(s => (!course || s.course === course) && `${s.name} ${s.roll} ${s.email}`.toLowerCase().includes(q))
+    .sort((a, b) => key === 'marks' ? b.marks - a.marks : a[key].localeCompare(b[key], undefined, { numeric: true }));
+  const avg = list.length ? (list.reduce((t, s) => t + s.marks, 0) / list.length).toFixed(1) + '%' : 'none yet';
+  $('stats').textContent = `Students shown: ${list.length}. Average marks: ${avg}.`;
+  $('rows').innerHTML = list.map(s => `<tr>
+    <td data-label="Roll no.">${esc(s.roll)}</td>
+    <td><strong>${esc(s.name)}</strong><small>${esc(s.email)}</small></td>
+    <td data-label="Course">${esc(s.course)}</td>
+    <td data-label="Year">${s.year}</td>
+    <td data-label="Marks">${s.marks}%</td>
+    <td><button data-edit="${s.id}">Edit</button><button data-del="${s.id}">Delete</button></td>
+  </tr>`).join('') || `<tr><td colspan="6">${students.length ? 'No students match your search.' : 'No students yet. Select “Add student” to create the first record.'}</td></tr>`;
+}
+
+function openForm(student) {
+  editing = student?.id ?? null;
+  form.reset();
+  $('formError').textContent = '';
+  $('formTitle').textContent = student ? 'Edit student' : 'Add student';
+  if (student) for (const k of ['roll', 'name', 'email', 'course', 'year', 'marks']) form.elements[k].value = student[k];
+  $('dialog').showModal();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api('/api/students' + (editing ? '/' + editing : ''), editing ? 'PUT' : 'POST', Object.fromEntries(new FormData(form)));
+    $('dialog').close();
+    load();
+  } catch (err) { $('formError').textContent = err.message; }
+};
+
+$('rows').onclick = async e => {
+  const { edit, del } = e.target.dataset;
+  const s = students.find(x => x.id === Number(edit || del));
+  if (!s) return;
+  if (edit) return openForm(s);
+  if (!confirm(`Delete ${s.name}?`)) return;
+  try { await api('/api/students/' + s.id, 'DELETE'); load(); }
+  catch (err) { $('pageError').textContent = err.message; }
+};
+
+$('add').onclick = () => openForm();
+$('cancel').onclick = () => $('dialog').close();
+$('search').oninput = $('filter').onchange = $('sort').onchange = render;
+load();
+</script>
+</body>
+</html>
